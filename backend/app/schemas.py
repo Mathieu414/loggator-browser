@@ -44,3 +44,7 @@ class LoginRequest(BaseModel):
 
 class OkResponse(BaseModel):
     ok: bool = True
+
+
+class LoginResponse(OkResponse):
+    token: str
