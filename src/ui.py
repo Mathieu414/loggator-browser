@@ -7,7 +7,7 @@ A Streamlit app for searching through scraped events
 
 from datetime import date
 import streamlit as st
-from scraper import search_events, load_events_from_db, parse_location_data, parse_event_date, filter_by_date
+from backend.app.scraper import search_events, load_events_from_db, parse_location_data, parse_event_date, filter_by_date
 
 PAGE_SIZE = 20
 

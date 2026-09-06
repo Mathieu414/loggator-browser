@@ -10,7 +10,7 @@ import streamlit as st
 import folium
 from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
-from scraper import load_events_from_db, parse_location_data, search_events, parse_event_date, filter_by_date
+from backend.app.scraper import load_events_from_db, parse_location_data, search_events, parse_event_date, filter_by_date
 
 @st.cache_data(show_spinner=False)
 def _load_events_cached(db_file, mtime):
