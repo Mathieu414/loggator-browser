@@ -1,127 +1,126 @@
-# Loggator Private Events Scraper
+# Loggator Private Events
 
-A Python web scraper for extracting private orienteering events from [loggator.com](https://loggator.com/users/7/private_events).
+Scrapes private orienteering events from [loggator.com](https://loggator.com/users/7/private_events)
+into a local SQLite DB, and serves them through a FastAPI backend and a
+SvelteKit frontend (search + interactive map).
 
-## Features
+## Project layout
 
-- Logs in with provided credentials
-- Scrapes all private events across multiple pages
-- Extracts event details: sport, name, location, date, links, organizer
-- **Fetches GPS location (first point)** for each event from the Loggator API
-- Saves data to CSV format
-- **Generates interactive maps** showing all events as markers
-- Respectful scraping with delays between requests
+```
+backend/    FastAPI app + scraper (backend/app/scraper/) - shared by the API,
+            the CLI, and the future ingestion pipeline
+frontend/   SvelteKit app (search page, map page, shared-password login)
+src/        Legacy Streamlit UI - kept working during the migration, will be
+            removed once the SvelteKit frontend has full parity
+```
+
+This project is mid-migration from a single Streamlit app to a
+backend/frontend split with a scheduled ingestion pipeline. Scraping is
+currently run by hand (see [Scraping](#scraping) below); a daily automated
+pipeline and Docker Compose setup are still to come.
 
 ## Requirements
 
-- Python 3.8+
-- uv package manager
+- Python 3.8+ and [uv](https://docs.astral.sh/uv/)
+- Node.js 20+ and npm
 
-## Installation
+## Setup
 
-1. Install uv if not already installed:
-   ```bash
-   pip install uv
-   ```
-
-2. Install dependencies:
+1. Install Python dependencies:
    ```bash
    uv sync
    ```
 
-## Usage
+2. Configure the backend - copy `.env.example` to `.env` in the project root and fill in:
+   ```bash
+   cp .env.example .env
+   ```
+   - `LOGGATOR_USERNAME` / `LOGGATOR_PASSWORD` - your loggator.com credentials
+   - `APP_PASSWORD` - the single shared password gating the frontend/API
+   - `SESSION_SECRET` - signs login sessions; generate one with
+     `python -c "import secrets; print(secrets.token_hex(32))"`
+   - `DB_PATH`, `COOKIE_SECURE`, `CORS_ORIGINS` - sensible defaults are provided
 
-### Scrape events with location data:
+3. Install frontend dependencies:
+   ```bash
+   cd frontend
+   npm install
+   ```
+
+4. Configure the frontend - copy `frontend/.env.example` to `frontend/.env`:
+   ```bash
+   cp frontend/.env.example frontend/.env
+   ```
+   `API_BASE_URL` should point at wherever the backend runs (default `http://localhost:8000`).
+
+## Running
+
+Backend API (from the project root):
 ```bash
-uv run python src/scraper.py --scrape
+uv run uvicorn backend.app.main:app --reload --port 8000
 ```
 
-This will:
-1. Scrape all events from the website
-2. Fetch GPS location (first point) for each event
-3. Save everything to `private_events.csv`
-
-### Generate a map with all events:
+Frontend (from `frontend/`):
 ```bash
-uv run python src/scraper.py --map
+npm run dev
 ```
+Then open the URL Vite prints (default `http://localhost:5173`) and log in with `APP_PASSWORD`.
 
-This creates `all_events_map.html` showing all events on an interactive map as colored markers.
-
-### Scrape and generate map in one command:
-```bash
-uv run python src/scraper.py --scrape --map
-```
-
-### Skip location data (faster scraping):
-```bash
-uv run python src/scraper.py --scrape --no-locations
-```
-
-### Search events (requires CSV to exist):
-```bash
-uv run python src/scraper.py --search "Paris"
-```
-
-### Scrape and search in one command:
-```bash
-uv run python src/scraper.py --scrape --search "2025-12"
-```
-
-### Specify custom CSV file:
-```bash
-uv run python src/scraper.py --scrape --csv my_events.csv --search "sprint"
-```
-
-## Configuration
-
-The scraper is configured to login with:
-- Username: 7
-- Password: Paris2024
-
-Modify these in the script if needed.
-
-## Output
-
-The scraper generates a CSV file with the following columns:
-- sport (from icon alt text)
-- name (event name)
-- location (empty for private events)
-- date
-- event_url (link to the event page)
-- export_url (link to export the event data)
-- page_url (the page where the event was found)
-- organizer (empty for private events)
-- **location_data** (first GPS point: id,lat,lon,elevation,timestamp,speed)
-
-### Map Output
-
-Running with `--map` generates `all_events_map.html` which displays:
-- All events as colored markers on an interactive map
-- Event location at the starting point
-- Click on markers to see event details (name, date, sport, coordinates, elevation)
-- Different colors for different events for easy visual distinction
-
-## UI Tool
-
-Launch the interactive search UI:
+Legacy Streamlit UI (from the project root, still available during the migration):
 ```bash
 uv run streamlit run src/ui.py
 ```
 
-This opens a web interface where you can:
-- Search events by name, location, or date
-- Filter by date range
-- View event details with direct links
-- **View interactive maps** showing the route/track for each event
-- Download the full CSV dataset
+## Scraping
 
-### Map Visualization
+The scraper is a CLI on top of `backend/app/scraper/`, reading/writing the
+SQLite DB at `DB_PATH` (default `private_events.db`):
 
-The UI automatically fetches location data from the Loggator API (`points.json` endpoint) and displays an interactive map for each event showing:
-- The complete route as a blue line
-- Start point (green marker)
-- End point (red marker)
-- Route statistics (number of GPS points)
+```bash
+# Scrape all pages, fetching GPS location data for each event
+uv run python src/scraper.py --scrape
 
-The location data includes coordinates (latitude/longitude), elevation, timestamps, and speed for each point along the route.
+# Scrape without fetching locations (faster)
+uv run python src/scraper.py --scrape --no-locations
+
+# Incrementally re-scrape just the newest pages (existing events are updated, not duplicated)
+uv run python src/scraper.py --scrape --pages 3
+
+# Fetch location data for events already in the DB that are missing it
+uv run python src/scraper.py --backfill-locations
+
+# Search events already in the DB, without re-scraping
+uv run python src/scraper.py --search "Paris"
+
+# Generate a standalone HTML map of all events with location data
+uv run python src/scraper.py --map
+
+# Use a different DB file, and control location-fetch concurrency
+uv run python src/scraper.py --scrape --db my_events.db --workers 16
+```
+
+Run `uv run python src/scraper.py --help` for the full flag list.
+
+### Data model
+
+Each scraped event is stored in the `events` table, keyed on `event_url`:
+
+| column          | description                                              |
+|-----------------|-----------------------------------------------------------|
+| `event_url`     | link to the event page (primary key)                      |
+| `name`          | event name                                                 |
+| `date`          | event date/time as scraped                                 |
+| `export_url`    | link to export the event data                              |
+| `page_url`      | the listing page the event was found on                    |
+| `location_data` | first GPS point: `id,lat,lon,elevation,timestamp,speed`    |
+
+## API
+
+With the backend running, interactive API docs are available at
+`http://localhost:8000/docs`. All endpoints except `/auth/login` and
+`/health` require a valid session cookie:
+
+- `POST /auth/login`, `POST /auth/logout`
+- `GET /events` - paginated search (`q`, `start_date`, `end_date`, `page`, `page_size`)
+- `GET /events/map` - all events matching the filters that have GPS data
+- `GET /status` - total event count and DB last-modified time
