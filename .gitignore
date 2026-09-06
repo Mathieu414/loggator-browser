@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Local data / generated output
+private_events.db
+private_events.csv
+all_events_map.html
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node / frontend
+node_modules/
+.svelte-kit/
+frontend/build/
+frontend/dist/
