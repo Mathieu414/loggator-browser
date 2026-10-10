@@ -1,15 +1,18 @@
 import { redirect, type Handle } from '@sveltejs/kit';
-import { SESSION_COOKIE } from '$lib/server/api';
+import { authConfig, clearSessionCookie, SESSION_COOKIE, verifySessionToken } from '$lib/server/session';
 
-// Only a presence check - the backend is the actual source of truth and
-// verifies the token's signature/expiry on every request. This just avoids
-// rendering protected pages at all when there's clearly no session yet.
 const PUBLIC_PATHS = ['/login'];
 
 export const handle: Handle = async ({ event, resolve }) => {
+	const token = event.cookies.get(SESSION_COOKIE);
+	event.locals.authenticated = token
+		? await verifySessionToken(token, authConfig(event.platform).secret)
+		: false;
+
 	const isPublic = PUBLIC_PATHS.some((path) => event.url.pathname.startsWith(path));
 
-	if (!isPublic && !event.cookies.get(SESSION_COOKIE)) {
+	if (!isPublic && !event.locals.authenticated) {
+		if (token) clearSessionCookie(event.cookies); // expired or forged
 		throw redirect(303, `/login?redirectTo=${encodeURIComponent(event.url.pathname + event.url.search)}`);
 	}
 

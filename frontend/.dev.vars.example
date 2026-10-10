@@ -1,0 +1,4 @@
+# Local-dev secrets for `npm run dev` (copy to .dev.vars, which is git-ignored).
+# In production these are Worker secrets: `npx wrangler secret put APP_PASSWORD`.
+APP_PASSWORD=
+SESSION_SECRET=

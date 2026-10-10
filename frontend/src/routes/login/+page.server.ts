@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { loginToBackend, setSessionCookie, SESSION_COOKIE } from '$lib/server/api';
+import { authConfig, createSessionToken, passwordMatches, setSessionCookie } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
 function safeRedirectTarget(raw: string | null): string {
@@ -9,15 +9,15 @@ function safeRedirectTarget(raw: string | null): string {
 	return '/';
 }
 
-export const load: PageServerLoad = ({ cookies }) => {
-	if (cookies.get(SESSION_COOKIE)) {
+export const load: PageServerLoad = ({ locals }) => {
+	if (locals.authenticated) {
 		throw redirect(303, '/');
 	}
 	return {};
 };
 
 export const actions: Actions = {
-	default: async ({ request, fetch, cookies, url }) => {
+	default: async ({ request, cookies, url, platform }) => {
 		const form = await request.formData();
 		const password = form.get('password');
 
@@ -25,12 +25,12 @@ export const actions: Actions = {
 			return fail(400, { error: 'Mot de passe requis' });
 		}
 
-		const token = await loginToBackend(fetch, password);
-		if (!token) {
+		const config = authConfig(platform);
+		if (!(await passwordMatches(password, config.password))) {
 			return fail(401, { error: 'Mot de passe incorrect' });
 		}
 
-		setSessionCookie(cookies, token);
+		setSessionCookie(cookies, await createSessionToken(config.secret));
 		throw redirect(303, safeRedirectTarget(url.searchParams.get('redirectTo')));
 	}
 };
