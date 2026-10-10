@@ -1,0 +1,84 @@
+name: Scrape and publish events
+
+# Scrapes loggator.com, then publishes the events snapshot to Cloudflare KV,
+# where the deployed frontend reads it. The SQLite DB is carried between runs
+# in the Actions cache, so scheduled runs only re-scrape the newest pages.
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # daily, 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Re-scrape every page instead of just the newest ones"
+        type: boolean
+        default: false
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LOGGATOR_USERNAME: ${{ secrets.LOGGATOR_USERNAME }}
+      LOGGATOR_PASSWORD: ${{ secrets.LOGGATOR_PASSWORD }}
+      DB_PATH: private_events.db
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Restore events DB
+        id: db-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: private_events.db
+          key: events-db-${{ github.run_id }}
+          restore-keys: events-db-
+
+      - name: Install dependencies
+        run: |
+          uv sync --python 3.12
+          npm ci --prefix frontend
+
+      - name: Scrape and export snapshot
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          # Without a cached DB the export would only contain the newest
+          # pages and overwrite the published snapshot, so scrape everything.
+          if [ "$FULL" = "true" ] || [ ! -f private_events.db ]; then
+            echo "Full scrape"
+            ARGS=""
+          else
+            echo "Incremental scrape (newest 5 pages)"
+            ARGS="--pages 5"
+          fi
+          uv run python src/scraper.py --scrape --workers 4 $ARGS --export-json events.json
+
+      - name: Publish snapshot to Cloudflare KV
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler kv key put events --namespace-id "${{ vars.KV_NAMESPACE_ID }}" --path ../events.json --remote
+
+      - name: Save events DB
+        uses: actions/cache/save@v4
+        with:
+          path: private_events.db
+          key: events-db-${{ github.run_id }}
