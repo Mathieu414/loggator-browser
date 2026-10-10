@@ -4,6 +4,7 @@
 import argparse
 
 from ..config import settings
+from .export import export_events_json
 from .repository import load_events_from_db, save_events_to_db
 from .service import (
     create_all_events_map,
@@ -24,8 +25,13 @@ def main():
     parser.add_argument('--no-locations', action='store_true', help='Skip fetching location data when scraping')
     parser.add_argument('--workers', type=int, default=8, help='Number of worker threads for fetching location data (default: 8)')
     parser.add_argument('--backfill-locations', action='store_true', help='Fetch missing location data for events already in the DB, without re-scraping pages')
+    parser.add_argument('--export-json', type=str, metavar='FILE', help='Write all events in the DB to FILE as a JSON snapshot for the frontend (runs after any scrape/backfill; exits non-zero if the DB is empty)')
 
     args = parser.parse_args()
+
+    def export_if_requested():
+        if args.export_json and not export_events_json(args.export_json, args.db):
+            raise SystemExit(1)
 
     if args.backfill_locations:
         events = load_events_from_db(args.db)
@@ -34,6 +40,7 @@ def main():
         if missing:
             fetch_locations_for_events(missing, workers=args.workers)
             save_events_to_db(missing, args.db)
+        export_if_requested()
         return
 
     if args.scrape:
@@ -46,13 +53,17 @@ def main():
         if args.map:
             create_all_events_map(args.db)
 
+        export_if_requested()
+
         if args.search:
             all_events = load_events_from_db(args.db)
             filtered = search_events(all_events, args.search)
             print(f"\nFound {len(filtered)} events matching '{args.search}':")
             print_events(filtered)
-    elif args.map:
-        create_all_events_map(args.db)
+    elif args.map or args.export_json:
+        if args.map:
+            create_all_events_map(args.db)
+        export_if_requested()
     else:
         events = load_events_from_db(args.db)
 
